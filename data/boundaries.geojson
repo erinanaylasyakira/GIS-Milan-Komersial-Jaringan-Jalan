@@ -1,0 +1,1 @@
+{"type": "FeatureCollection", "name": "boundaries", "features": [{"type": "Feature", "properties": {"name": "Milan Fashion District", "type": "Batas Wilayah"}, "geometry": {"type": "Polygon", "coordinates": [[[9.0649874, 45.38798642660365], [9.2763606, 45.38798642660365], [9.2763606, 45.5378482], [9.0649874, 45.5378482], [9.0649874, 45.38798642660365]]]}}]}

@@ -1,0 +1,1229 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Milan Fashion District - WebGIS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Inter", sans-serif;
+        overflow: hidden;
+        background: #111827;
+      }
+      #map {
+        width: 100%;
+        height: 100vh;
+        z-index: 1;
+      }
+
+      /* Title */
+      .map-title {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        z-index: 1000;
+        background: #111827;
+        padding: 12px 16px;
+        border-radius: 10px;
+        max-width: 220px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        border: 1px solid #374151;
+      }
+      .map-title h1 {
+        font-family: "Playfair Display", serif;
+        font-size: 20px;
+        color: #f9fafb;
+        margin-bottom: 0;
+      }
+      .map-title .accent-line {
+        width: 36px;
+        height: 2px;
+        background: #d94f8a;
+        margin: 6px 0 4px;
+      }
+      .map-title p {
+        font-size: 11px;
+        color: #9ca3af;
+        letter-spacing: 1px;
+      }
+
+      /* Loading */
+      .loader-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(17, 24, 39, 0.95);
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.5s;
+      }
+      .loader-overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .spinner {
+        width: 48px;
+        height: 48px;
+        border: 4px solid #374151;
+        border-top-color: #d94f8a;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .loader-overlay p {
+        color: #f9fafb;
+        margin-top: 16px;
+        font-size: 14px;
+      }
+
+      /* Basemap Switcher */
+      .basemap-sw {
+        position: absolute;
+        top: 14px;
+        right: 14px;
+        z-index: 1000;
+        background: #111827;
+        padding: 10px 12px;
+        border-radius: 10px;
+        width: 200px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        border: 1px solid #374151;
+      }
+      .basemap-sw label {
+        display: block;
+        color: #d1d5db;
+        font-size: 11px;
+        padding: 3px 0;
+        cursor: pointer;
+      }
+      .basemap-sw input {
+        margin-right: 6px;
+        accent-color: #d94f8a;
+      }
+      .basemap-sw h3 {
+        color: #d94f8a;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        margin-bottom: 6px;
+      }
+
+      /* Layer Control */
+      .layer-panel {
+        position: absolute;
+        top: 130px;
+        right: 14px;
+        z-index: 1000;
+        background: #111827;
+        padding: 10px 12px;
+        border-radius: 10px;
+        width: 200px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        border: 1px solid #374151;
+        max-height: calc(100vh - 170px);
+        overflow-y: auto;
+      }
+      .layer-panel::-webkit-scrollbar {
+        width: 4px;
+      }
+      .layer-panel::-webkit-scrollbar-thumb {
+        background: #374151;
+        border-radius: 4px;
+      }
+      .layer-panel h3 {
+        color: #d94f8a;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        margin-bottom: 8px;
+      }
+      .layer-group {
+        margin-bottom: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #1f2937;
+      }
+      .layer-group:last-child {
+        border-bottom: none;
+      }
+      .layer-group-title {
+        color: #f9fafb;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .layer-group-title .toggle {
+        width: 30px;
+        height: 16px;
+        background: #374151;
+        border-radius: 8px;
+        position: relative;
+        transition: 0.3s;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .layer-group-title .toggle.on {
+        background: #d94f8a;
+      }
+      .layer-group-title .toggle::after {
+        content: "";
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        background: #fff;
+        border-radius: 50%;
+        top: 2px;
+        left: 2px;
+        transition: 0.3s;
+      }
+      .layer-group-title .toggle.on::after {
+        left: 16px;
+      }
+      .sub-cats {
+        padding: 4px 0 0 4px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .sub-cat {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        cursor: pointer;
+        color: #d1d5db;
+        font-size: 10px;
+        transition: 0.2s;
+        background: #1f2937;
+        border-radius: 12px;
+        border: 1px solid #374151;
+      }
+      .sub-cat:hover {
+        border-color: #d94f8a;
+        color: #f9fafb;
+      }
+      .sub-cat .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .sub-cat .line {
+        width: 12px;
+        height: 2px;
+        flex-shrink: 0;
+        border-radius: 2px;
+      }
+      .sub-cat.off {
+        opacity: 0.3;
+        border-color: #1f2937;
+      }
+      .btn-row {
+        display: flex;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .btn-sm {
+        padding: 3px 8px;
+        font-size: 10px;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        color: #9ca3af;
+        background: #1f2937;
+        transition: 0.2s;
+        border: 1px solid #374151;
+      }
+      .btn-sm:hover {
+        background: #374151;
+        color: #f9fafb;
+      }
+
+      /* Legend */
+      .legend {
+        position: absolute;
+        bottom: 36px;
+        left: 14px;
+        z-index: 1000;
+        background: #111827;
+        padding: 10px 14px;
+        border-radius: 10px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        border: 1px solid #374151;
+        max-width: 200px;
+      }
+      .legend h3 {
+        color: #d94f8a;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        margin-bottom: 6px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .legend h3 span {
+        font-size: 9px;
+      }
+      .legend-body {
+        transition: max-height 0.3s;
+        overflow: hidden;
+      }
+      .legend-body.collapsed {
+        max-height: 0 !important;
+      }
+      .legend-section {
+        margin-bottom: 6px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #1f2937;
+      }
+      .legend-section:last-child {
+        border-bottom: none;
+        margin-bottom: 0;
+        padding-bottom: 0;
+      }
+      .legend-section h4 {
+        color: #6b7280;
+        font-size: 9px;
+        text-transform: uppercase;
+        margin-bottom: 3px;
+        letter-spacing: 1px;
+      }
+      .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 1px 0;
+        color: #d1d5db;
+        font-size: 11px;
+      }
+      .legend-item .sym-circle {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .legend-item .sym-line {
+        width: 18px;
+        height: 0;
+        border-top: 3px solid;
+        flex-shrink: 0;
+      }
+      .legend-item .sym-line.dashed {
+        border-top-style: dashed;
+      }
+      .legend-item .sym-box {
+        width: 12px;
+        height: 10px;
+        border: 2px solid;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+
+      /* Coordinates */
+      .coord-bar {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 1000;
+        background: #111827;
+        padding: 0 16px;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        color: #6b7280;
+        font-size: 11px;
+        font-family: "Courier New", monospace;
+        border-top: 1px solid #1f2937;
+      }
+      .coord-bar span {
+        margin-left: 16px;
+      }
+
+      /* Popup Styles */
+      .leaflet-popup-content-wrapper {
+        background: rgba(31, 41, 55, 0.95) !important;
+        color: #f9fafb !important;
+        border-radius: 12px !important;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5) !important;
+        border: 1px solid rgba(217, 79, 138, 0.2) !important;
+      }
+      .leaflet-popup-tip {
+        background: rgba(31, 41, 55, 0.95) !important;
+      }
+      .leaflet-popup-content {
+        font-family: "Inter", sans-serif !important;
+        font-size: 13px !important;
+        line-height: 1.5 !important;
+      }
+      .leaflet-popup-content h3 {
+        font-family: "Playfair Display", serif;
+        font-size: 16px;
+        margin-bottom: 6px;
+      }
+      .popup-badge {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #fff;
+        margin-bottom: 6px;
+      }
+      .popup-info {
+        color: #9ca3af;
+        font-size: 12px;
+      }
+
+      .leaflet-control-scale-line {
+        background: rgba(31, 41, 55, 0.8) !important;
+        color: #f9fafb !important;
+        border-color: #d94f8a !important;
+      }
+
+      /* Search Box */
+      .search-box {
+        position: absolute;
+        top: 80px;
+        left: 16px;
+        z-index: 1000;
+        width: 300px;
+      }
+      .search-box input {
+        width: 100%;
+        padding: 10px 14px 10px 36px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        background: rgba(31, 41, 55, 0.92);
+        backdrop-filter: blur(12px);
+        color: #f9fafb;
+        font-size: 13px;
+        font-family: "Inter", sans-serif;
+        outline: none;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        transition: border-color 0.2s;
+      }
+      .search-box input:focus {
+        border-color: #d94f8a;
+      }
+      .search-box .search-icon {
+        position: absolute;
+        left: 12px;
+        top: 11px;
+        color: #9ca3af;
+        font-size: 14px;
+        pointer-events: none;
+      }
+      .search-results {
+        margin-top: 4px;
+        background: rgba(31, 41, 55, 0.95);
+        border-radius: 10px;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        max-height: 240px;
+        overflow-y: auto;
+        display: none;
+      }
+      .search-results.show {
+        display: block;
+      }
+      .search-item {
+        padding: 8px 14px;
+        cursor: pointer;
+        color: #d1d5db;
+        font-size: 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        transition: 0.15s;
+      }
+      .search-item:hover {
+        background: rgba(217, 79, 138, 0.15);
+        color: #f9fafb;
+      }
+      .search-item .si-name {
+        font-weight: 600;
+        color: #f9fafb;
+        font-size: 13px;
+      }
+      .search-item .si-type {
+        font-size: 11px;
+        color: #9ca3af;
+      }
+      .search-no {
+        padding: 12px 14px;
+        color: #6b7280;
+        font-size: 12px;
+        text-align: center;
+      }
+
+      /* Heatmap Button */
+      .heatmap-btn {
+        position: absolute;
+        bottom: 50px;
+        right: 60px;
+        z-index: 1000;
+        padding: 6px 14px;
+        border-radius: 8px;
+        background: #1f2937;
+        color: #d94f8a;
+        font-size: 12px;
+        font-family: "Inter", sans-serif;
+        font-weight: 500;
+        cursor: pointer;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        border: 1px solid #d94f8a;
+        transition: 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+      }
+      .heatmap-btn:hover {
+        background: #d94f8a;
+        color: #fff;
+      }
+      .heatmap-btn.active {
+        background: #d94f8a;
+        color: #fff;
+        border-color: #d94f8a;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="loader-overlay" id="loader">
+      <div class="spinner"></div>
+      <p>Memuat data GeoJSON...</p>
+    </div>
+
+    <div class="map-title">
+      <h1>Milan Fashion District</h1>
+      <div class="accent-line"></div>
+      <p>Commercial &amp; Transportation Analysis</p>
+    </div>
+
+    <div class="basemap-sw" id="basemapSw">
+      <h3>🗺 Basemap</h3>
+      <label
+        ><input type="radio" name="bm" value="positron" checked /> CartoDB
+        Positron</label
+      >
+      <label
+        ><input type="radio" name="bm" value="dark" /> CartoDB Dark
+        Matter</label
+      >
+      <label><input type="radio" name="bm" value="osm" /> OpenStreetMap</label>
+    </div>
+
+    <div class="layer-panel" id="layerPanel">
+      <h3>⚙ Layers</h3>
+      <div id="layerControls"></div>
+      <div class="btn-row">
+        <button class="btn-sm" onclick="toggleAll(true)">Semua ON</button>
+        <button class="btn-sm" onclick="toggleAll(false)">Semua OFF</button>
+      </div>
+    </div>
+
+    <div class="legend" id="legend">
+      <h3 onclick="toggleLegend()">Legenda <span id="legArrow">▼</span></h3>
+      <div class="legend-body" id="legendBody"></div>
+    </div>
+
+    <div class="search-box" id="searchBox">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        id="searchInput"
+        placeholder="Cari nama toko atau jalan..."
+        autocomplete="off"
+      />
+      <div class="search-results" id="searchResults"></div>
+    </div>
+
+    <button class="heatmap-btn" id="heatmapBtn" title="Toggle Heatmap">
+      Heatmap OFF
+    </button>
+
+    <div class="coord-bar" id="coordBar">
+      <span>Zoom: 13</span><span>Lat: - | Lng: -</span>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+      /* ===================== CONFIG ===================== */
+      const MILAN_CENTER = [45.4642, 9.19];
+
+      const SHOP_MAP = {
+        clothes: { name: "Toko Pakaian", color: "#D94F8A" },
+        jewelry: { name: "Toko Perhiasan", color: "#F5A623" },
+        mall: { name: "Pusat Perbelanjaan", color: "#4A90D9" },
+        shoes: { name: "Toko Sepatu", color: "#7B5EA7" },
+        boutique: { name: "Boutique", color: "#10B981" },
+      };
+
+      const HWY_MAP = {
+        motorway: { name: "Jalur Bebas Hambatan", color: "#F05252", weight: 4 },
+        primary: { name: "Jalan Utama", color: "#F97316", weight: 3 },
+        secondary: { name: "Jalan Penghubung", color: "#FACC15", weight: 2.5 },
+        tertiary: { name: "Jalan Lingkungan", color: "#A8C36A", weight: 2 },
+        footway: {
+          name: "Jalur Pejalan Kaki",
+          color: "#94A3B8",
+          weight: 1.5,
+          dash: "6 4",
+        },
+        pedestrian: {
+          name: "Area Pedestrian Utama",
+          color: "#CBD5E1",
+          weight: 1.5,
+          dash: "6 4",
+        },
+      };
+
+      const POLY_STYLES = {
+        commercial: {
+          fill: "#F9C6E0",
+          outline: "#D94F8A",
+          opacity: 0.5,
+          label: "Area Komersial",
+        },
+        transportation: {
+          fill: "#D6E8F7",
+          outline: "#4A90D9",
+          opacity: 0.4,
+          label: "Area Transportasi",
+        },
+        boundaries: {
+          fill: "transparent",
+          outline: "transparent",
+          opacity: 0,
+          label: "Batas Wilayah",
+        },
+      };
+
+      /* ===================== MAP INIT ===================== */
+      const basemaps = {
+        positron: L.tileLayer(
+          "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+          { attribution: "&copy; CartoDB", maxZoom: 19 },
+        ),
+        dark: L.tileLayer(
+          "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+          { attribution: "&copy; CartoDB", maxZoom: 19 },
+        ),
+        osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OSM",
+          maxZoom: 19,
+        }),
+      };
+
+      const map = L.map("map", {
+        center: MILAN_CENTER,
+        zoom: 13,
+        layers: [basemaps.positron],
+        zoomControl: false,
+      });
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+      L.control
+        .scale({ position: "bottomleft", metric: true, imperial: false })
+        .addTo(map);
+
+      // Basemap switcher
+      document.querySelectorAll('input[name="bm"]').forEach((r) => {
+        r.addEventListener("change", () => {
+          Object.values(basemaps).forEach((b) => map.removeLayer(b));
+          basemaps[r.value].addTo(map);
+        });
+      });
+
+      // Coordinates + Zoom display
+      const coordBar = document.getElementById("coordBar");
+      function updateCoordBar(lat, lng) {
+        coordBar.innerHTML = `<span>Zoom: ${map.getZoom()}</span><span>Lat: ${lat} | Lng: ${lng}</span>`;
+      }
+      map.on("mousemove", (e) =>
+        updateCoordBar(e.latlng.lat.toFixed(5), e.latlng.lng.toFixed(5)),
+      );
+      map.on("zoomend", () => updateCoordBar("-", "-"));
+
+      /* ===================== HELPERS ===================== */
+      function haversine(c1, c2) {
+        const R = 6371000,
+          toR = Math.PI / 180;
+        const dLat = (c2[1] - c1[1]) * toR,
+          dLon = (c2[0] - c1[0]) * toR;
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(c1[1] * toR) *
+            Math.cos(c2[1] * toR) *
+            Math.sin(dLon / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function lineLength(geom) {
+        let total = 0;
+        const coords =
+          geom.type === "MultiLineString"
+            ? geom.coordinates
+            : [geom.coordinates];
+        coords.forEach((seg) => {
+          for (let i = 1; i < seg.length; i++)
+            total += haversine(seg[i - 1], seg[i]);
+        });
+        return total;
+      }
+
+      function polyArea(geom) {
+        // Shoelace on projected coords (approximate)
+        const coords =
+          geom.type === "MultiPolygon"
+            ? geom.coordinates.flat()
+            : geom.coordinates;
+        let area = 0;
+        coords.forEach((ring) => {
+          const n = ring.length;
+          let a = 0;
+          for (let i = 0; i < n - 1; i++) {
+            const [x1, y1] = ring[i],
+              [x2, y2] = ring[i + 1];
+            const mx = (((y1 + y2) / 2) * Math.PI) / 180;
+            const dx = (((x2 - x1) * Math.PI) / 180) * 6371000 * Math.cos(mx);
+            const dy = (((y2 - y1) * Math.PI) / 180) * 6371000;
+            a += dx * dy;
+          }
+          area += Math.abs(a) / 2;
+        });
+        return area;
+      }
+
+      function makePopup(props, geomType, geom) {
+        let type = props._displayType || props.type || "";
+        let color = props._color || "#D94F8A";
+        let html = `<h3>${props._displayName || props.name || "Tanpa Nama"}</h3>`;
+        html += `<span class="popup-badge" style="background:${color}">${type}</span><br>`;
+        if (props.address)
+          html += `<p class="popup-info">📍 ${props.address}</p>`;
+        if (props.description)
+          html += `<p class="popup-info">ℹ️ ${props.description}</p>`;
+        if (geomType === "line") {
+          const len = lineLength(geom);
+          html += `<p class="popup-info">📏 Panjang: ${len < 1000 ? len.toFixed(1) + " m" : (len / 1000).toFixed(2) + " km"}</p>`;
+        }
+        if (geomType === "polygon") {
+          const a = polyArea(geom);
+          html += `<p class="popup-info">📐 Luas: ${a.toFixed(1)} m² (${(a / 1e6).toFixed(4)} km²)</p>`;
+        }
+        return html;
+      }
+
+      /* ===================== LAYER STORAGE ===================== */
+      const layers = {}; // layerKey -> L.layerGroup
+      const subLayers = {}; // layerKey -> { subKey -> L.layerGroup }
+      // SEARCH INDEX
+      let searchIndex = [];
+      let allFeatures = [];
+      let heatLayer = null;
+      let heatData = []; // [lat, lng, intensity]
+      let heatVisible = false;
+      let boundaryLayer = null; // loaded first, sits at bottom
+
+      /* ===================== LOAD DATA ===================== */
+      async function loadGeoJSON(url, key, label, processor) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          processor(data, key, label);
+        } catch (err) {
+          console.warn(`⚠️ Gagal memuat ${label}: ${err.message}`);
+          // Still register empty layer so Layer Control shows it
+          if (key === "commercial_point") {
+            const group = L.layerGroup().addTo(map);
+            const subs = {};
+            Object.keys(SHOP_MAP).forEach((k) => {
+              subs[k] = L.layerGroup().addTo(group);
+            });
+            layers[key] = group;
+            subLayers[key] = subs;
+          }
+        }
+      }
+
+      function processCommercialPoints(data, key, label) {
+        const group = L.layerGroup().addTo(map);
+        const subs = {};
+        Object.keys(SHOP_MAP).forEach((k) => {
+          subs[k] = L.layerGroup().addTo(group);
+        });
+
+        data.features.forEach((f) => {
+          const shop = f.properties.shop;
+          const cfg = SHOP_MAP[shop];
+          if (!cfg) return; // skip fitur yang shopnya tidak dikenal
+          const coords = f.geometry.coordinates;
+          if (!coords || coords.length < 2) return;
+          const lat = coords[1],
+            lng = coords[0];
+          const marker = L.circleMarker([lat, lng], {
+            radius: 6,
+            fillColor: cfg.color,
+            color: "#fff",
+            weight: 1.5,
+            fillOpacity: 0.85,
+          });
+          const displayName = f.properties.name || cfg.name;
+          const gmapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+          const popupHtml = `
+            <div style="font-family:Inter,sans-serif;min-width:180px">
+              <div style="font-weight:700;font-size:14px;margin-bottom:6px">${displayName}</div>
+              <span style="background:${cfg.color};color:white;padding:2px 10px;border-radius:10px;font-size:11px">${cfg.name}</span>
+              <div style="margin-top:10px">
+                <a href="${gmapsUrl}" target="_blank" style="color:#4A90D9;font-size:12px;text-decoration:none">📍 Buka di Google Maps</a>
+              </div>
+            </div>`;
+          marker.bindPopup(popupHtml);
+          marker.addTo(subs[shop]);
+          heatData.push([lat, lng, 0.6]);
+        });
+
+        buildSearchIndex(data);
+        layers[key] = group;
+        subLayers[key] = subs;
+      }
+
+      function processTransportLines(data, key, label) {
+        const group = L.layerGroup().addTo(map);
+        const subs = {};
+        Object.keys(HWY_MAP).forEach((k) => {
+          subs[k] = L.layerGroup().addTo(group);
+        });
+
+        data.features.forEach((f) => {
+          const hw = f.properties.highway;
+          const cfg = HWY_MAP[hw];
+          if (!cfg) return;
+          const style = { color: cfg.color, weight: cfg.weight, opacity: 0.8 };
+          if (cfg.dash) style.dashArray = cfg.dash;
+          const layer = L.geoJSON(f, { style: () => style });
+          f.properties._displayType = cfg.name;
+          f.properties._displayName = f.properties.name || cfg.name;
+          f.properties._color = cfg.color;
+          layer.bindPopup(makePopup(f.properties, "line", f.geometry));
+          layer.addTo(subs[hw]);
+        });
+
+        buildRoadSearchIndex(data);
+        layers[key] = group;
+        subLayers[key] = subs;
+      }
+
+      function processPolygon(data, key, label, pstyle) {
+        const group = L.layerGroup().addTo(map);
+        data.features.forEach((f) => {
+          const layer = L.geoJSON(f, {
+            style: () => ({
+              fillColor: pstyle.fill,
+              color: pstyle.outline,
+              weight: 1.5,
+              fillOpacity: pstyle.opacity,
+              opacity: 0.8,
+            }),
+          });
+          f.properties._displayType = pstyle.label;
+          f.properties._displayName = f.properties.name || pstyle.label;
+          f.properties._color = pstyle.outline;
+          layer.bindPopup(makePopup(f.properties, "polygon", f.geometry));
+          layer.addTo(group);
+          if (f.properties.name) {
+            const b = layer.getBounds();
+            allFeatures.push({
+              name: f.properties.name,
+              type: pstyle.label,
+              layer,
+              latlng: b.getCenter(),
+              props: f.properties,
+            });
+          }
+        });
+        layers[key] = group;
+      }
+
+      // Special processor for boundaries — invisible, no popup, rendered at bottom
+      function processBoundaries(data, key, label) {
+        const group = L.layerGroup();
+        data.features.forEach((f) => {
+          L.geoJSON(f, {
+            style: () => ({
+              fill: false,
+              stroke: false,
+              opacity: 0,
+              fillOpacity: 0,
+            }),
+            interactive: false,
+          }).addTo(group);
+        });
+        group.addTo(map);
+        group.eachLayer((l) => {
+          if (l.bringToBack) l.bringToBack();
+        });
+        layers[key] = group;
+      }
+
+      /* ===================== BUILD UI ===================== */
+      function buildLayerControls() {
+        const container = document.getElementById("layerControls");
+        const defs = [
+          {
+            key: "commercial_point",
+            label: "Titik Komersial",
+            subs: SHOP_MAP,
+            subType: "dot",
+          },
+          {
+            key: "transport_line",
+            label: "Jaringan Jalan",
+            subs: HWY_MAP,
+            subType: "line",
+          },
+          { key: "commercial_poly", label: "Area Komersial" },
+          { key: "transport_poly", label: "Area Transportasi" },
+          { key: "boundaries", label: "Batas Wilayah" },
+        ];
+
+        defs.forEach((d) => {
+          if (!layers[d.key]) return;
+          const div = document.createElement("div");
+          div.className = "layer-group";
+
+          const title = document.createElement("div");
+          title.className = "layer-group-title";
+          title.innerHTML = `<span>${d.label}</span>`;
+          const tog = document.createElement("div");
+          tog.className = "toggle on";
+          tog.onclick = () => {
+            tog.classList.toggle("on");
+            const vis = tog.classList.contains("on");
+            if (vis) map.addLayer(layers[d.key]);
+            else map.removeLayer(layers[d.key]);
+            div.querySelectorAll(".sub-cat").forEach((s) => {
+              vis ? s.classList.remove("off") : s.classList.add("off");
+            });
+          };
+          title.appendChild(tog);
+          div.appendChild(title);
+
+          if (d.subs && subLayers[d.key]) {
+            const sc = document.createElement("div");
+            sc.className = "sub-cats";
+            Object.entries(d.subs).forEach(([k, v]) => {
+              if (!subLayers[d.key][k]) return;
+              const item = document.createElement("div");
+              item.className = "sub-cat";
+              const sym = document.createElement("div");
+              if (d.subType === "dot") {
+                sym.className = "dot";
+                sym.style.background = v.color;
+              } else {
+                sym.className = "line";
+                sym.style.background = v.color;
+                if (v.dash)
+                  ((sym.style.borderTop = `2px dashed ${v.color}`),
+                    (sym.style.background = "none"));
+              }
+              item.appendChild(sym);
+              item.appendChild(document.createTextNode(v.name));
+              item.onclick = () => {
+                item.classList.toggle("off");
+                const on = !item.classList.contains("off");
+                if (on) subLayers[d.key][k].addTo(layers[d.key]);
+                else layers[d.key].removeLayer(subLayers[d.key][k]);
+              };
+              sc.appendChild(item);
+            });
+            div.appendChild(sc);
+          }
+          container.appendChild(div);
+        });
+      }
+
+      function buildLegend() {
+        const body = document.getElementById("legendBody");
+        let html = '<div class="legend-section"><h4>Titik Komersial</h4>';
+        Object.values(SHOP_MAP).forEach((v) => {
+          html += `<div class="legend-item"><div class="sym-circle" style="background:${v.color}"></div>${v.name}</div>`;
+        });
+        html += '</div><div class="legend-section"><h4>Jaringan Jalan</h4>';
+        Object.values(HWY_MAP).forEach((v) => {
+          const cls = v.dash ? "sym-line dashed" : "sym-line";
+          html += `<div class="legend-item"><div class="${cls}" style="border-color:${v.color}"></div>${v.name}</div>`;
+        });
+        html += '</div><div class="legend-section"><h4>Area</h4>';
+        Object.values(POLY_STYLES).forEach((v) => {
+          html += `<div class="legend-item"><div class="sym-box" style="background:${v.fill};border-color:${v.outline}"></div>${v.label}</div>`;
+        });
+        html += "</div>";
+        body.innerHTML = html;
+      }
+
+      function toggleLegend() {
+        const b = document.getElementById("legendBody"),
+          a = document.getElementById("legArrow");
+        b.classList.toggle("collapsed");
+        a.textContent = b.classList.contains("collapsed") ? "►" : "▼";
+      }
+
+      /* ===================== INIT ===================== */
+      async function init() {
+        // Urutan bawah ke atas: boundaries → poly transport → poly commercial → jalan → titik komersial
+        await loadGeoJSON(
+          "data/boundaries.geojson",
+          "boundaries",
+          "Batas Wilayah",
+          processBoundaries,
+        );
+        await loadGeoJSON(
+          "data/jaringan_jalan_poly.geojson",
+          "transport_poly",
+          "Area Transportasi",
+          (d, k, l) => processPolygon(d, k, l, POLY_STYLES.transportation),
+        );
+        await loadGeoJSON(
+          "data/pusat_perbelanjaan_poly.geojson",
+          "commercial_poly",
+          "Area Komersial",
+          (d, k, l) => processPolygon(d, k, l, POLY_STYLES.commercial),
+        );
+        await loadGeoJSON(
+          "data/jaringan_jalan.geojson",
+          "transport_line",
+          "Jaringan Jalan",
+          processTransportLines,
+        );
+        await loadGeoJSON(
+          "data/pusat_perbelanjaan.geojson",
+          "commercial_point",
+          "Titik Komersial",
+          processCommercialPoints,
+        );
+        if (layers["commercial_point"])
+          layers["commercial_point"].bringToFront();
+
+        buildLayerControls();
+        buildLegend();
+        initSearch();
+        initHeatmap();
+
+        document.getElementById("loader").classList.add("hidden");
+        setTimeout(() => document.getElementById("loader").remove(), 600);
+      }
+
+      /* ===================== SEARCH ===================== */
+      function buildSearchIndex(geojsonData) {
+        geojsonData.features.forEach(function (feature) {
+          const name = feature.properties.name;
+          if (!name || name.trim() === "") return;
+          const shop = feature.properties.shop || "";
+          const shopLabel =
+            {
+              clothes: "Toko Pakaian",
+              jewelry: "Toko Perhiasan",
+              mall: "Pusat Perbelanjaan",
+              shoes: "Toko Sepatu",
+              boutique: "Boutique",
+            }[shop] || shop;
+          const coords = feature.geometry.coordinates;
+          searchIndex.push({
+            name: name,
+            category: shopLabel,
+            lat: coords[1],
+            lng: coords[0],
+            type: "point",
+          });
+        });
+      }
+
+      function buildRoadSearchIndex(geojsonData) {
+        geojsonData.features.forEach(function (feature) {
+          const name = feature.properties.name;
+          if (!name || name.trim() === "") return;
+          const highway = feature.properties.highway || "";
+          const hwLabel =
+            {
+              motorway: "Jalur Bebas Hambatan",
+              primary: "Jalan Utama",
+              secondary: "Jalan Penghubung",
+              tertiary: "Jalan Lingkungan",
+              footway: "Jalur Pejalan Kaki",
+              pedestrian: "Area Pedestrian Utama",
+            }[highway] || highway;
+
+          // Handle both LineString and MultiLineString
+          let coords;
+          if (feature.geometry.type === "MultiLineString") {
+            const allCoords = feature.geometry.coordinates.flat();
+            coords = allCoords[Math.floor(allCoords.length / 2)];
+          } else {
+            const c = feature.geometry.coordinates;
+            coords = c[Math.floor(c.length / 2)];
+          }
+          if (!coords) return;
+
+          searchIndex.push({
+            name: name,
+            category: hwLabel,
+            lat: coords[1],
+            lng: coords[0],
+            type: "line",
+          });
+        });
+      }
+
+      function initSearch() {
+        const searchInput = document.getElementById("searchInput");
+        const dropdown = document.getElementById("searchResults");
+
+        searchInput.addEventListener("input", function () {
+          const query = this.value.trim().toLowerCase();
+          dropdown.innerHTML = "";
+          if (query.length < 2) {
+            dropdown.style.display = "none";
+            return;
+          }
+          const results = searchIndex
+            .filter((item) => item.name.toLowerCase().includes(query))
+            .slice(0, 10);
+          if (results.length === 0) {
+            dropdown.style.display = "none";
+            return;
+          }
+          results.forEach(function (item) {
+            const div = document.createElement("div");
+            div.className = "search-item";
+            div.innerHTML = `<div class="si-name">${item.name}</div><div class="si-type">${item.category}</div>`;
+            div.addEventListener("click", function () {
+              searchInput.value = item.name;
+              dropdown.style.display = "none";
+              map.flyTo([item.lat, item.lng], 17, { duration: 1.2 });
+              setTimeout(() => {
+                const gmapsUrl = `https://www.google.com/maps?q=${item.lat},${item.lng}`;
+                // Warna sesuai kategori
+                let color = "#D94F8A";
+                if (item.type === "line") {
+                  const hwColors = {
+                    "Jalur Bebas Hambatan": "#F05252",
+                    "Jalan Utama": "#F97316",
+                    "Jalan Penghubung": "#FACC15",
+                    "Jalan Lingkungan": "#A8C36A",
+                    "Jalur Pejalan Kaki": "#94A3B8",
+                    "Area Pedestrian Utama": "#CBD5E1",
+                  };
+                  color = hwColors[item.category] || "#F97316";
+                } else {
+                  const shopColors = {
+                    "Toko Pakaian": "#D94F8A",
+                    "Toko Perhiasan": "#F5A623",
+                    "Pusat Perbelanjaan": "#4A90D9",
+                    "Toko Sepatu": "#7B5EA7",
+                    Boutique: "#10B981",
+                  };
+                  color = shopColors[item.category] || "#D94F8A";
+                }
+                const popupHtml = `
+                  <div style="font-family:Inter,sans-serif;min-width:180px">
+                    <div style="font-weight:700;font-size:14px;margin-bottom:6px">${item.name}</div>
+                    <span style="background:${color};color:white;padding:2px 10px;border-radius:10px;font-size:11px">${item.category}</span>
+                    <div style="margin-top:10px">
+                      <a href="${gmapsUrl}" target="_blank" style="color:#4A90D9;font-size:12px;text-decoration:none">📍 Buka di Google Maps</a>
+                    </div>
+                  </div>`;
+                L.popup()
+                  .setLatLng([item.lat, item.lng])
+                  .setContent(popupHtml)
+                  .openOn(map);
+              }, 1300);
+            });
+            dropdown.appendChild(div);
+          });
+          dropdown.style.display = "block";
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!document.getElementById("searchBox").contains(e.target))
+            dropdown.style.display = "none";
+        });
+      }
+
+      /* ===================== HEATMAP ===================== */
+      function initHeatmap() {
+        const btn = document.getElementById("heatmapBtn");
+        if (!heatData.length) return;
+        heatLayer = L.heatLayer(heatData, {
+          radius: 18,
+          blur: 22,
+          maxZoom: 17,
+          gradient: {
+            0.2: "#3B82F6",
+            0.4: "#06B6D4",
+            0.6: "#10B981",
+            0.8: "#FACC15",
+            1.0: "#EF4444",
+          },
+        });
+        btn.addEventListener("click", () => {
+          heatVisible = !heatVisible;
+          if (heatVisible) {
+            heatLayer.addTo(map);
+            btn.classList.add("active");
+            btn.textContent = "Heatmap ON";
+          } else {
+            map.removeLayer(heatLayer);
+            btn.classList.remove("active");
+            btn.textContent = "Heatmap OFF";
+          }
+        });
+      }
+
+      /* ===================== TOGGLE ALL ===================== */
+      function toggleAll(show) {
+        Object.keys(layers).forEach((k) => {
+          if (show) map.addLayer(layers[k]);
+          else map.removeLayer(layers[k]);
+        });
+        document.querySelectorAll(".toggle").forEach((t) => {
+          show ? t.classList.add("on") : t.classList.remove("on");
+        });
+        document.querySelectorAll(".sub-cat").forEach((s) => {
+          show ? s.classList.remove("off") : s.classList.add("off");
+        });
+      }
+
+      init();
+    </script>
+  </body>
+</html>
