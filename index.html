@@ -63,39 +63,47 @@
         letter-spacing: 1px;
       }
 
-      /* Loading */
-      .loader-overlay {
+      /* Loading Progress Bar */
+      .progress-container {
         position: fixed;
-        inset: 0;
-        background: rgba(17, 24, 39, 0.95);
-        z-index: 9999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 10000;
+        height: 4px;
+        background: rgba(17, 24, 39, 0.4);
         transition: opacity 0.5s;
       }
-      .loader-overlay.hidden {
+      .progress-container.hidden {
         opacity: 0;
         pointer-events: none;
       }
-      .spinner {
-        width: 48px;
-        height: 48px;
-        border: 4px solid #374151;
-        border-top-color: #d94f8a;
-        border-radius: 50%;
-        animation: spin 0.8s linear infinite;
+      .progress-bar {
+        height: 100%;
+        width: 0%;
+        background: #d94f8a;
+        border-radius: 0 2px 2px 0;
+        transition: width 0.3s ease;
+        box-shadow: 0 0 8px rgba(217, 79, 138, 0.6);
       }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      .loader-overlay p {
+      .progress-text {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10000;
         color: #f9fafb;
-        margin-top: 16px;
-        font-size: 14px;
+        font-size: 12px;
+        font-family: "Inter", sans-serif;
+        background: rgba(17, 24, 39, 0.9);
+        padding: 5px 16px;
+        border-radius: 8px;
+        border: 1px solid #374151;
+        transition: opacity 0.5s;
+        pointer-events: none;
+      }
+      .progress-text.hidden {
+        opacity: 0;
       }
 
       /* Basemap Switcher */
@@ -516,10 +524,10 @@
     </style>
   </head>
   <body>
-    <div class="loader-overlay" id="loader">
-      <div class="spinner"></div>
-      <p>Memuat data GeoJSON...</p>
+    <div class="progress-container" id="progressContainer">
+      <div class="progress-bar" id="progressBar"></div>
     </div>
+    <div class="progress-text" id="progressText">Memuat data... 0%</div>
 
     <div class="map-title">
       <h1>Milan Fashion District</h1>
@@ -649,6 +657,17 @@
         layers: [basemaps.positron],
         zoomControl: false,
       });
+      // Custom panes — z-index menentukan urutan layer di peta
+      map.createPane("pane-boundaries");
+      map.getPane("pane-boundaries").style.zIndex = 350;
+      map.createPane("pane-transport-poly");
+      map.getPane("pane-transport-poly").style.zIndex = 360;
+      map.createPane("pane-commercial-poly");
+      map.getPane("pane-commercial-poly").style.zIndex = 370;
+      map.createPane("pane-transport-line");
+      map.getPane("pane-transport-line").style.zIndex = 380;
+      map.createPane("pane-commercial-point");
+      map.getPane("pane-commercial-point").style.zIndex = 400;
       L.control.zoom({ position: "bottomright" }).addTo(map);
       L.control
         .scale({ position: "bottomleft", metric: true, imperial: false })
@@ -753,16 +772,86 @@
       let heatVisible = false;
       let boundaryLayer = null; // loaded first, sits at bottom
 
+      /* ===================== PERFORMANCE HELPERS ===================== */
+      let loadedFiles = 0;
+      const TOTAL_FILES = 5;
+
+      function updateProgress() {
+        loadedFiles++;
+        const pct = Math.round((loadedFiles / TOTAL_FILES) * 100);
+        const bar = document.getElementById("progressBar");
+        const txt = document.getElementById("progressText");
+        if (bar) bar.style.width = pct + "%";
+        if (txt) txt.textContent = "Memuat data... " + pct + "%";
+        if (loadedFiles >= TOTAL_FILES) {
+          setTimeout(() => {
+            const container = document.getElementById("progressContainer");
+            if (container) container.classList.add("hidden");
+            if (txt) txt.classList.add("hidden");
+            setTimeout(() => {
+              if (container) container.remove();
+              if (txt) txt.remove();
+            }, 600);
+          }, 400);
+        }
+      }
+
+      // Inline Web Worker for JSON.parse (offload large files from main thread)
+      const workerCode =
+        "onmessage=function(e){postMessage(JSON.parse(e.data));}";
+      const workerBlob = new Blob([workerCode], {
+        type: "application/javascript",
+      });
+      const workerUrl = URL.createObjectURL(workerBlob);
+
+      function parseWithWorker(rawText) {
+        return new Promise((resolve, reject) => {
+          const w = new Worker(workerUrl);
+          w.onmessage = (e) => {
+            resolve(e.data);
+            w.terminate();
+          };
+          w.onerror = (e) => {
+            reject(e);
+            w.terminate();
+          };
+          w.postMessage(rawText);
+        });
+      }
+
+      // Chunked rendering — batch markers per animation frame
+      function renderChunked(items, renderFn, chunkSize = 100) {
+        let i = 0;
+        function next() {
+          const end = Math.min(i + chunkSize, items.length);
+          for (; i < end; i++) renderFn(items[i]);
+          if (i < items.length) requestAnimationFrame(next);
+        }
+        requestAnimationFrame(next);
+      }
+
+      // Deferred road features for lazy rendering
+      let deferredRoadData = null;
+      let deferredRoadsRendered = false;
+
       /* ===================== LOAD DATA ===================== */
       async function loadGeoJSON(url, key, label, processor) {
         try {
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
+          const rawText = await res.text();
+          let data;
+          // Use Web Worker for files > 10 MB to avoid blocking main thread
+          if (rawText.length > 10 * 1024 * 1024) {
+            data = await parseWithWorker(rawText);
+          } else {
+            data = JSON.parse(rawText);
+          }
           processor(data, key, label);
+          updateProgress();
         } catch (err) {
           console.warn(`⚠️ Gagal memuat ${label}: ${err.message}`);
-          // Still register empty layer so Layer Control shows it
+          updateProgress();
           if (key === "commercial_point") {
             const group = L.layerGroup().addTo(map);
             const subs = {};
@@ -796,6 +885,7 @@
             color: "#fff",
             weight: 1.5,
             fillOpacity: 0.85,
+            pane: "pane-commercial-point",
           });
           const displayName = f.properties.name || cfg.name;
           const gmapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
@@ -828,7 +918,12 @@
           const hw = f.properties.highway;
           const cfg = HWY_MAP[hw];
           if (!cfg) return;
-          const style = { color: cfg.color, weight: cfg.weight, opacity: 0.8 };
+          const style = {
+            color: cfg.color,
+            weight: cfg.weight,
+            opacity: 0.8,
+            pane: "pane-transport-line",
+          };
           if (cfg.dash) style.dashArray = cfg.dash;
           const layer = L.geoJSON(f, { style: () => style });
           f.properties._displayType = cfg.name;
@@ -844,6 +939,12 @@
       }
 
       function processPolygon(data, key, label, pstyle) {
+        const paneMap = {
+          commercial_poly: "pane-commercial-poly",
+          transport_poly: "pane-transport-poly",
+          boundaries: "pane-boundaries",
+        };
+        const paneName = paneMap[key] || "overlayPane";
         const group = L.layerGroup().addTo(map);
         data.features.forEach((f) => {
           const layer = L.geoJSON(f, {
@@ -853,6 +954,7 @@
               weight: 1.5,
               fillOpacity: pstyle.opacity,
               opacity: 0.8,
+              pane: paneName,
             }),
           });
           f.properties._displayType = pstyle.label;
@@ -1000,39 +1102,57 @@
 
       /* ===================== INIT ===================== */
       async function init() {
-        // Urutan bawah ke atas: boundaries → poly transport → poly commercial → jalan → titik komersial
-        await loadGeoJSON(
-          "data/boundaries.geojson",
+        // Load paralel agar cepat
+        await Promise.all([
+          loadGeoJSON(
+            "data/boundaries.geojson",
+            "boundaries",
+            "Batas Wilayah",
+            processBoundaries,
+          ),
+          loadGeoJSON(
+            "data/jaringan_jalan_poly.geojson",
+            "transport_poly",
+            "Area Transportasi",
+            (d, k, l) => processPolygon(d, k, l, POLY_STYLES.transportation),
+          ),
+          loadGeoJSON(
+            "data/pusat_perbelanjaan_poly.geojson",
+            "commercial_poly",
+            "Area Komersial",
+            (d, k, l) => processPolygon(d, k, l, POLY_STYLES.commercial),
+          ),
+          loadGeoJSON(
+            "data/jaringan_jalan.geojson",
+            "transport_line",
+            "Jaringan Jalan",
+            processTransportLines,
+          ),
+          loadGeoJSON(
+            "data/pusat_perbelanjaan.geojson",
+            "commercial_point",
+            "Titik Komersial",
+            processCommercialPoints,
+          ),
+        ]);
+        // Atur urutan z-index layer setelah semua loaded
+        const ORDER = [
           "boundaries",
-          "Batas Wilayah",
-          processBoundaries,
-        );
-        await loadGeoJSON(
-          "data/jaringan_jalan_poly.geojson",
           "transport_poly",
-          "Area Transportasi",
-          (d, k, l) => processPolygon(d, k, l, POLY_STYLES.transportation),
-        );
-        await loadGeoJSON(
-          "data/pusat_perbelanjaan_poly.geojson",
           "commercial_poly",
-          "Area Komersial",
-          (d, k, l) => processPolygon(d, k, l, POLY_STYLES.commercial),
-        );
-        await loadGeoJSON(
-          "data/jaringan_jalan.geojson",
           "transport_line",
-          "Jaringan Jalan",
-          processTransportLines,
-        );
-        await loadGeoJSON(
-          "data/pusat_perbelanjaan.geojson",
           "commercial_point",
-          "Titik Komersial",
-          processCommercialPoints,
-        );
+        ];
+        ORDER.forEach((k) => {
+          if (layers[k])
+            layers[k].eachLayer((l) => {
+              if (l._path) l._path.style.zIndex = ORDER.indexOf(k);
+            });
+        });
         if (layers["commercial_point"])
-          layers["commercial_point"].bringToFront();
+          layers["commercial_point"].eachLayer(
+            () => {}, // urutan diatur via custom panes
+          );
 
         buildLayerControls();
         buildLegend();
